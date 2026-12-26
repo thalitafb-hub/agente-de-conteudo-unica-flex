@@ -587,10 +587,31 @@ async function exportCanva(p){
 
 /* ================= IA (opcional, Gemini) ================= */
 const aiCfg=()=>{try{return JSON.parse(localStorage.getItem('atelie-ia'))||{}}catch(e){return{}}};
+const BACKUP=['gemini-3.6-flash','gemini-3.5-flash-lite'];
+/* se o Google estiver cheio, tenta de novo e depois usa modelos reserva */
+async function aiFetch(model,key,body,once,onWait){
+ const queue=once?[model]:[model,model,...BACKUP.filter(m=>m!==model)];let r,j;
+ for(let i=0;i<queue.length;i++){
+  if(i){onWait&&onWait();await new Promise(ok=>setTimeout(ok,i*1500))}
+  r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(queue[i])}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body)});
+  j=await r.json().catch(()=>({}));
+  if(r.ok)return {r,j};
+  if(![404,429,500,502,503,504].includes(r.status))break;
+ }
+ return {r,j};
+}
+function aiMsg(status,j){
+ const m=(j.error&&j.error.message)||'';
+ if(/free tier/i.test(m))return 'Sua conta do Google precisa ativar o faturamento para usar a IA.';
+ if(status===429)return 'O limite de uso da IA foi atingido. Tente mais tarde.';
+ if(status>=500)return 'A IA do Google está muito ocupada agora. Espere alguns minutos e tente de novo.';
+ if(/api key/i.test(m)||status===403)return 'A chave não foi aceita. Copie e cole a chave de novo.';
+ return 'A IA não conseguiu responder (código '+status+'). Tente de novo.';
+}
 async function gemini(prompt,search){
  const c=aiCfg();
- const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(c.model||'gemini-3.8-flash')}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':c.key},body:JSON.stringify(Object.assign({contents:[{parts:[{text:prompt}]}]},search?{tools:[{google_search:{}}]}:{}))});
- const j=await r.json();if(!r.ok)throw new Error(j.error&&j.error.message||r.status);
+ const {r,j}=await aiFetch(c.model||'gemini-3.8-flash',c.key,Object.assign({contents:[{parts:[{text:prompt}]}]},search?{tools:[{google_search:{}}]}:{}),search);
+ if(!r.ok)throw new Error(aiMsg(r.status,j));
  const cand=j.candidates[0],t=cand.content.parts.map(x=>x.text||'').join('');
  return {list:JSON.parse(t.slice(t.indexOf('['),t.lastIndexOf(']')+1)),widget:cand.groundingMetadata?.searchEntryPoint?.renderedContent||'',grounded:!!cand.groundingMetadata?.webSearchQueries?.length};
 }
@@ -835,8 +856,8 @@ marca(){
  $('#sai').onclick=async()=>{const key=$('#key').value.trim(),model=$('#model').value.trim()||'gemini-3.8-flash',out=$('#testr');
   try{localStorage.setItem('atelie-ia',JSON.stringify({key,model,search:$('#srch').checked}))}catch(e){return toast('O navegador não deixou salvar')}
   if(!key)return toast('Chave removida');out.textContent='Testando...';
-  try{const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:'Responda apenas: ok'}]}]})});const j=await r.json();
-   out.textContent=r.ok?'Funcionou! Volte em "hoje" e toque em "Criar com IA".':'Não funcionou: '+(j.error&&j.error.message||r.status)}catch(e){out.textContent='Sem conexão. Tente de novo.'}};
+  try{const {r,j}=await aiFetch(model,key,{contents:[{parts:[{text:'Responda apenas: ok'}]}]},false,()=>out.textContent='A IA está ocupada. Tentando de novo...');
+   out.textContent=r.ok?'Funcionou! Volte em "hoje" e toque em "Criar com IA".':aiMsg(r.status,j)}catch(e){out.textContent='Sem conexão. Tente de novo.'}};
 },
 conta(){
  const cfg=window.FIREBASE_CONFIG,av=get('img:'+brand().avatar,{}).data;
