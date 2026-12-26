@@ -142,10 +142,13 @@ nav button.on svg{animation:pop .4s}
 @keyframes open{from{transform:scaleY(1.92)}to{transform:scaleY(1)}}
 @keyframes pull{0%{transform:translateY(-36px)}35%{transform:translateY(22px)}55%{transform:translateY(-8px)}80%{transform:translateY(14px)}100%{transform:translateY(0)}}
 </style>
-<div id="load"><svg viewBox="80 80 352 352" aria-hidden="true"><rect x="116" y="116" width="281" height="281" fill="none" stroke="#fff" stroke-width="12"/><rect class="sl" x="138" y="150" width="237" height="21" fill="#ccd6dd"/><rect class="sl" x="138" y="190" width="237" height="21" fill="#ccd6dd"/><rect class="sl" x="138" y="230" width="237" height="21" fill="#ccd6dd"/><rect class="sl" x="138" y="270" width="237" height="21" fill="#ccd6dd"/><rect class="sl" x="138" y="310" width="237" height="21" fill="#ccd6dd"/><g class="cord"><rect x="337" y="128" width="8" height="248" fill="#c4921f"/><circle cx="341" cy="376" r="10" fill="#c4921f"/></g></svg></div>
+<div id="load"><svg viewBox="80 80 352 352" aria-hidden="true"><rect x="116" y="116" width="281" height="281" fill="none" stroke="#fff" stroke-width="12"/><rect class="sl" x="138" y="150" width="237" height="21" fill="#ccd6dd"/><rect class="sl" x="138" y="190" width="237" height="21" fill="#ccd6dd"/><rect class="sl" x="138" y="230" width="237" height="21" fill="#ccd6dd"/><rect class="sl" x="138" y="270" width="237" height="21" fill="#ccd6dd"/><rect class="sl" x="138" y="310" width="237" height="21" fill="#ccd6dd"/><g class="cord"><rect x="337" y="128" width="8" height="248" fill="#c4921f"/><circle cx="341" cy="376" r="10" fill="#c4921f"/></g></svg><p id="loadmsg" role="status" aria-live="polite"></p></div>
+<style>#load{flex-direction:column}#loadmsg{margin:18px 24px 0;color:#fff;font-weight:600;text-align:center;min-height:1.5em;text-shadow:0 1px 4px #0008}
+#pick{position:fixed;inset:0;z-index:999;background:#0008;display:flex;align-items:center;justify-content:center;padding:20px}#pick .card{max-width:360px;width:100%;display:grid;gap:10px;margin:0}</style>
 <script>
+function loadMsg(t){const m=document.getElementById('loadmsg');if(m)m.textContent=t}
 function showLoad(){const l=document.getElementById('load');l.classList.remove('off');l.querySelectorAll('.sl,.cord').forEach(e=>{e.style.animation='none';e.getBoundingClientRect();e.style.animation=''})}
-function hideLoad(){document.getElementById('load').classList.add('off')}
+function hideLoad(){loadMsg('');document.getElementById('load').classList.add('off')}
 setTimeout(hideLoad,2300);
 </script>
 <nav id="nav"></nav>
@@ -350,7 +353,7 @@ function dayPosts(date){
   if(p.palette===Object.keys(PALETTES)[0]&&i%3===1)p.palette='Azul claro';
   return p;
  });
- const extra=(ai||[]).map((x,k)=>{const id=date+'-ia-'+k;return get('post:'+id)||Object.assign(mk(id,[...CATS,'Dica','Produto'][k%8],x,k),{room:ROOMS[k%ROOMS.length][0]})});
+ const extra=(ai||[]).map((x,k)=>{const id=date+'-ia-'+k;const p=get('post:'+id);if(p)return p;const n2=Object.assign(mk(id,[...CATS,'Dica','Produto'][k%8],x,k),{room:ROOMS[k%ROOMS.length][0]});if(x.estilo)n2.photo=x.photo||'';return n2});
  return base.concat(extra);
 }
 
@@ -602,7 +605,7 @@ async function aiFetch(model,key,body,once,onWait){
 }
 function aiMsg(status,j){
  const m=(j.error&&j.error.message)||'';
- if(/free tier/i.test(m))return 'Sua conta do Google precisa ativar o faturamento para usar a IA.';
+ if(/free tier/i.test(m))return 'Este modelo não está no plano grátis. Troque o modelo em Marca, Opções avançadas.';
  if(status===429)return 'O limite de uso da IA foi atingido. Tente mais tarde.';
  if(status>=500)return 'A IA do Google está muito ocupada agora. Espere alguns minutos e tente de novo.';
  if(/api key/i.test(m)||status===403)return 'A chave não foi aceita. Copie e cole a chave de novo.';
@@ -635,19 +638,40 @@ function autoTrends(){
  try{if(localStorage.getItem('atelie-tend')===iso(new Date()))return;localStorage.setItem('atelie-tend',iso(new Date()))}catch(e){return}
  updateTrends().then(ok=>{if(ok&&tab==='tendencias')render()});
 }
-async function aiGenerate(date){
+const fotoCfg=()=>{try{return JSON.parse(localStorage.getItem('atelie-foto'))||{}}catch(e){return{}}};
+const BLIND_EN={horizontal:'horizontal venetian blinds',rolo:'roller blinds',romana:'roman blinds',ondas:'wave fold curtains',painel:'sliding panel blinds'};
+async function fotoIA(desc,scene){
+ const c=fotoCfg();
+ const prompt=`Photorealistic interior photograph, ${BLIND_EN[scene]} on a large window, ${desc||'bright Brazilian living room'}, soft natural daylight, 35mm lens, realistic fabric texture, sharp focus, magazine quality, no people, no text, no logo, not an illustration`;
+ const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'application/json','x-senha':c.senha},body:JSON.stringify({prompt})});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok||!j.image)throw new Error(r.status===401?'A senha das fotos não confere.':/neuron|allocation|limit/i.test(j.error||'')?'A cota grátis de hoje acabou.':'O gerador de fotos não respondeu (código '+r.status+').');
+ const id=uid();set('img:'+id,{id,kind:'ia',name:'Foto criada pela IA',data:'data:image/jpeg;base64,'+j.image});return id;
+}
+function escolherEstilo(){return new Promise(ok=>{
+ const d=document.createElement('div');d.id='pick';
+ d.innerHTML='<div class="card" role="dialog" aria-label="Escolha o estilo"><h2 style="margin:0">Qual estilo?</h2><button class="btn p" data-e="vetor">Ilustração (vetorizado)</button><button class="btn p" data-e="foto">Foto realista</button><button class="btn" data-e="">Cancelar</button></div>';
+ d.onclick=e=>{const b=e.target.closest('[data-e]');if(!b&&e.target!==d)return;d.remove();ok(b?b.dataset.e:'')};
+ document.body.appendChild(d);
+})}
+async function aiGenerate(date,estilo){
  if(!aiCfg().key){toast('Cole sua chave do Gemini na aba Marca para usar a IA.');return false}
  const base=`Você é social media desta empresa.\n${identity()}\nData: ${date}. Datas próximas: ${upcoming(date,10).map(h=>h.name+' em '+br(h.date)).join(', ')||'nenhuma'}.
 Tendências escolhidas pela empresa (dê preferência):\n${myTrends().join('\n')||'(nenhuma)'}
 Outras tendências:\n${aiTrends().items.join('\n')}
 Crie 8 posts novos, um por categoria, nesta ordem: ${[...CATS,'Dica','Produto'].join(', ')}.
-Responda SOMENTE um JSON: lista de 8 objetos com "t" (título da arte, até 6 palavras), "s" (apoio, até 9 palavras), "bullets" (lista de 3 benefícios de até 3 palavras), "idea" (como produzir; se for Reels, roteiro em cenas), "cap" (legenda completa em português: primeira frase que prende a atenção, 2 ou 3 frases úteis, poucos emojis e um convite para agir; não escreva telefone nem e-mail, o app acrescenta), "scene" (horizontal|rolo|romana|ondas|painel), "fmt" (Post|Carrossel|Reels|Story), "slides" (lista de pares [título, texto]; vazia se não for Carrossel).`;
+Responda SOMENTE um JSON: lista de 8 objetos com "t" (título da arte, até 6 palavras), "s" (apoio, até 9 palavras), "bullets" (lista de 3 benefícios de até 3 palavras), "idea" (como produzir; se for Reels, roteiro em cenas), "cap" (legenda completa em português: primeira frase que prende a atenção, 2 ou 3 frases úteis, poucos emojis e um convite para agir; não escreva telefone nem e-mail, o app acrescenta), "scene" (horizontal|rolo|romana|ondas|painel), "foto" (descrição em inglês, curta, do ambiente para uma fotografia: cômodo, cores, luz), "fmt" (Post|Carrossel|Reels|Story), "slides" (lista de pares [título, texto]; vazia se não for Carrossel).`;
  try{const r=await geminiTry(base+'\nPesquise no Google o que está em alta no Instagram nesta semana e use.',base);
   const str=v=>String(v??'');
   const out=r.list.slice(0,8).map(x=>Object.assign(I(str(x.t),str(x.s),str(x.idea),str(x.cap),'',['horizontal','rolo','romana','ondas','painel'].includes(x.scene)?x.scene:'ondas',['Post','Carrossel','Reels','Story'].includes(x.fmt)?x.fmt:'Post',(Array.isArray(x.slides)?x.slides:[]).filter(Array.isArray).map(a=>[str(a[0]),str(a[1])])),{bullets:Array.isArray(x.bullets)?x.bullets.map(str).join('\n'):''}));
   if(out.length<8)throw new Error('resposta incompleta');
+  let falha='';out.forEach(o=>o.estilo=estilo);
+  if(estilo==='foto')for(let i=0;i<out.length;i++){
+   loadMsg(i===out.length-1?'Quase lá...':`Criando foto ${i+1} de ${out.length}...`);
+   try{out[i].photo=await fotoIA(str(r.list[i].foto),out[i].scene)}catch(e){falha=e.message;break}
+  }
   set('ai:'+date,get('ai:'+date,[]).concat(out));
-  toast(r.grounded?'Ideias criadas com pesquisa no Google.':'Ideias criadas pela IA (sem pesquisa na internet).');return true;
+  toast(falha?'Ideias criadas. Algumas ficaram sem foto: '+falha:r.grounded?'Ideias criadas com pesquisa no Google.':'Ideias criadas pela IA (sem pesquisa na internet).');return true;
  }catch(e){toast('A IA não respondeu: '+e.message);return false}
 }
 
@@ -717,13 +741,13 @@ hoje(){
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const n=+b.dataset.go;day=n?new Date(dayNo(day)*864e5+n*864e5).toISOString().slice(0,10):iso(new Date());render()});
  $('#day').onchange=e=>{if(e.target.value){day=e.target.value;render()}};
  $('#more').onclick=()=>{set('round:'+day,get('round:'+day,0)+1);render()};
- $('#ai').onclick=async e=>{if(!aiCfg().key){go('marca');$('#ia').scrollIntoView();toast('Siga o passo a passo para ligar a IA.');return}e.target.disabled=true;e.currentTarget.textContent='Criando...';showLoad();try{await aiGenerate(day)}finally{hideLoad()}render()};
+ $('#ai').onclick=async e=>{if(!aiCfg().key){go('marca');$('#ia').scrollIntoView();toast('Siga o passo a passo para ligar a IA.');return}const btn=e.currentTarget,estilo=await escolherEstilo();if(!estilo)return;if(estilo==='foto'&&!fotoCfg().url){go('marca');$('#fotoia').scrollIntoView();toast('Ligue as fotos realistas uma vez, seguindo o passo a passo.');return}btn.disabled=true;btn.textContent='Criando...';showLoad();try{loadMsg('Pensando nas ideias...');await aiGenerate(day,estilo)}finally{hideLoad()}render()};
 },
 editor(){
  if(!cur){cur=clone(dayPosts(day)[0]);slideIx=0}
  slideIx=Math.min(slideIx,cur.slides.length-1);
  cur.layout=OLD[cur.layout]||cur.layout;
- const p=cur,s=p.slides[slideIx],photos=list('img:').filter(x=>x.kind==='foto');
+ const p=cur,s=p.slides[slideIx],photos=list('img:').filter(x=>x.kind==='foto'||x.id===p.photo);
  const sel=(k,opts)=>`<select data-k="${k}">${opts.map(o=>{const[v,l]=Array.isArray(o)?o:[o,o];return`<option value="${esc(v)}" ${p[k]===v?'selected':''}>${esc(l)}</option>`}).join('')}</select>`;
  const range=(k,min,max,step,l)=>`<label>${l}</label><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${p[k]}">`;
  $('#main').innerHTML=`<div class="editor"><div class="preview card"><canvas id="cv"></canvas>
@@ -842,10 +866,13 @@ marca(){
    <li>Toque em <b>Create API key</b> (Criar chave de API). Se pedir um projeto, escolha criar um novo, com qualquer nome: é só uma pasta para a chave.</li>
    <li>Toque no botão de <b>copiar</b> ao lado do código.</li>
    <li>Volte para este site, cole no campo abaixo e toque em <b>Salvar e testar</b>.</li></ol>
-   <p class="note" style="margin-top:8px">Se aparecer "free tier is not available", sua conta precisa ativar o faturamento (Set up billing) para usar. Sem a IA, o site continua funcionando normalmente. Não mande a chave para ninguém.</p></details>
+   <p class="note" style="margin-top:8px">Para não pagar nada, não ative o faturamento (Set up billing) no Google. Sem a IA, o site continua funcionando normalmente. Não mande a chave para ninguém.</p></details>
   <label>Chave do Gemini</label><input type="password" id="key" value="${esc(ai.key||'')}" autocomplete="off" placeholder="cole aqui"><p class="note">Fica salva só neste aparelho. No celular e no computador, cole uma vez em cada.</p>
-  <details><summary>Opções avançadas (não precisa mexer)</summary><label>Modelo</label><input id="model" value="${esc(ai.model||'gemini-3.8-flash')}"><label><input type="checkbox" id="srch" ${ai.search!==false?'checked':''}> Tentar pesquisar no Google (só funciona com faturamento ativo)</label></details>
-  <button class="btn p" id="sai">Salvar e testar</button> <span id="testr" class="note"></span></div>`;
+  <details><summary>Opções avançadas (não precisa mexer)</summary><label>Modelo</label><input id="model" value="${esc(ai.model||'gemini-3.8-flash')}"><label><input type="checkbox" id="srch" ${ai.search!==false?'checked':''}> Tentar pesquisar no Google (recurso pago; no plano grátis o app segue sem pesquisa)</label></details>
+  <button class="btn p" id="sai">Salvar e testar</button> <span id="testr" class="note"></span></div>
+  <div class="card" id="fotoia"><h2>Fotos realistas (grátis)</h2><p class="note">Usa a cota diária gratuita do Cloudflare. No plano Free não precisa de cartão; se a cota acabar, volta no dia seguinte.</p>
+  <details><summary>Passo a passo (só uma vez)</summary><ol class="note"><li>Crie uma conta grátis em dash.cloudflare.com e continue no plano Free.</li><li>Em Workers &amp; Pages, crie um Worker com o modelo "Hello World" e publique.</li><li>Em Edit code, apague tudo, cole o código do arquivo worker.js e clique em Deploy.</li><li>Em Settings, Bindings, adicione Workers AI com o nome AI.</li><li>Em Settings, Variables and Secrets, crie um Secret chamado SENHA com uma senha sua.</li><li>Copie o endereço do Worker (termina em workers.dev) e preencha abaixo.</li></ol></details>
+  <label>Endereço do Worker</label><input id="furl" type="url" value="${esc(fotoCfg().url||'')}" placeholder="https://...workers.dev"><label>Senha</label><input id="fpw" type="password" value="${esc(fotoCfg().senha||'')}" autocomplete="off"><button class="btn p" id="fsave" style="margin-top:8px">Salvar</button></div>`;
  const saveB=patch=>set('brand',Object.assign(brand(),patch));
  $('#main').onchange=e=>{const el=e.target;if(el.dataset.b){saveB({[el.dataset.b]:el.value});toast('Salvo')}if(el.dataset.col){const cols=[...document.querySelectorAll('[data-col]')].map(x=>x.value);saveB({colors:cols,palette:'Minhas cores'});toast('Cores salvas');render()}};
  const drop=id=>{if(id&&!id.startsWith('uf-'))del('img:'+id)};
@@ -853,6 +880,7 @@ marca(){
  document.querySelectorAll('[data-reset]').forEach(t=>t.onclick=()=>{const k=t.dataset.reset;drop(brand()[k]);saveB({[k]:''});toast('Voltou para a logo original');render()});
  $('#idsave').onclick=()=>{set('identity',$('#idt').value.trim());toast('Identidade salva')};
  $('#idreset').onclick=()=>{del('identity');render()};
+ $('#fsave').onclick=()=>{try{localStorage.setItem('atelie-foto',JSON.stringify({url:$('#furl').value.trim(),senha:$('#fpw').value.trim()}));toast('Salvo. Volte em "hoje" e toque em "Criar com IA".')}catch(e){toast('O navegador não deixou salvar')}};
  $('#sai').onclick=async()=>{const key=$('#key').value.trim(),model=$('#model').value.trim()||'gemini-3.8-flash',out=$('#testr');
   try{localStorage.setItem('atelie-ia',JSON.stringify({key,model,search:$('#srch').checked}))}catch(e){return toast('O navegador não deixou salvar')}
   if(!key)return toast('Chave removida');out.textContent='Testando...';
