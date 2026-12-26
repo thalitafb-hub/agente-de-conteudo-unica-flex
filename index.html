@@ -638,6 +638,7 @@ function autoTrends(){
  try{if(localStorage.getItem('atelie-tend')===iso(new Date()))return;localStorage.setItem('atelie-tend',iso(new Date()))}catch(e){return}
  updateTrends().then(ok=>{if(ok&&tab==='tendencias')render()});
 }
+const WORKER_CODE="const SITE = 'https://thalitafb-hub.github.io';\nconst CORS = {\n  'Access-Control-Allow-Origin': SITE,\n  'Access-Control-Allow-Headers': 'content-type,x-senha',\n  'Access-Control-Allow-Methods': 'POST,OPTIONS'\n};\n\nexport default {\n  async fetch(req, env) {\n    const reply = (body, status = 200) => Response.json(body, { status, headers: CORS });\n    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });\n    if (req.method !== 'POST' || !env.SENHA || req.headers.get('x-senha') !== env.SENHA) return reply({ error: 'senha' }, 401);\n    try {\n      const { prompt } = await req.json();\n      const r = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt: String(prompt).slice(0, 2000), steps: 4 });\n      return reply({ image: r.image });\n    } catch (e) {\n      return reply({ error: String(e.message) }, 502);\n    }\n  }\n};\n";
 const fotoCfg=()=>{try{return JSON.parse(localStorage.getItem('atelie-foto'))||{}}catch(e){return{}}};
 const BLIND_EN={horizontal:'horizontal venetian blinds',rolo:'roller blinds',romana:'roman blinds',ondas:'wave fold curtains',painel:'sliding panel blinds'};
 async function fotoIA(desc,scene){
@@ -871,7 +872,15 @@ marca(){
   <details><summary>Opções avançadas (não precisa mexer)</summary><label>Modelo</label><input id="model" value="${esc(ai.model||'gemini-3.8-flash')}"><label><input type="checkbox" id="srch" ${ai.search!==false?'checked':''}> Tentar pesquisar no Google (recurso pago; no plano grátis o app segue sem pesquisa)</label></details>
   <button class="btn p" id="sai">Salvar e testar</button> <span id="testr" class="note"></span></div>
   <div class="card" id="fotoia"><h2>Fotos realistas (grátis)</h2><p class="note">Usa a cota diária gratuita do Cloudflare. No plano Free não precisa de cartão; se a cota acabar, volta no dia seguinte.</p>
-  <details><summary>Passo a passo (só uma vez)</summary><ol class="note"><li>Crie uma conta grátis em dash.cloudflare.com e continue no plano Free.</li><li>Em Workers &amp; Pages, crie um Worker com o modelo "Hello World" e publique.</li><li>Em Edit code, apague tudo, cole o código do arquivo worker.js e clique em Deploy.</li><li>Em Settings, Bindings, adicione Workers AI com o nome AI.</li><li>Em Settings, Variables and Secrets, crie um Secret chamado SENHA com uma senha sua.</li><li>Copie o endereço do Worker (termina em workers.dev) e preencha abaixo.</li></ol></details>
+  <details open><summary>Passo a passo (só uma vez, de preferência no computador)</summary><ol class="note" style="padding-left:20px;line-height:1.7">
+<li><b>Crie a conta.</b> Abra o site:<br><a class="btn p" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener" style="margin:6px 0">Abrir o site do Cloudflare</a><br>Informe e-mail e senha e confirme no e-mail que chegar. Fique no plano <b>Free</b>.</li>
+<li><b>Crie o Worker</b> (é um programinha que faz as fotos). No menu do lado, abra <b>Workers &amp; Pages</b>, clique em <b>Create application</b>, escolha <b>Hello World</b> e clique em <b>Deploy</b>.</li>
+<li><b>Copie o código</b> com este botão:<br><button type="button" class="btn p" id="wcopy" style="margin:6px 0">Copiar código do Worker</button></li>
+<li><b>Cole o código.</b> No Cloudflare, clique em <b>Edit code</b>. Clique no meio do código que aparece, aperte <b>Ctrl+A</b> (seleciona tudo), depois <b>Ctrl+V</b> (cola) e clique em <b>Deploy</b>.</li>
+<li><b>Ligue a IA.</b> Volte para a página do Worker, abra <b>Bindings</b>, clique em <b>Add binding</b> e escolha <b>Workers AI</b>. No nome, escreva <b>AI</b> (maiúsculas) e salve.</li>
+<li><b>Crie a senha.</b> Em <b>Settings</b>, <b>Variables and Secrets</b>, clique em <b>Add</b>. Tipo <b>Secret</b>, nome <b>SENHA</b>, e no valor invente uma senha. Clique em <b>Deploy</b>.</li>
+<li><b>Termine aqui.</b> Copie o endereço do Worker (termina em <b>workers.dev</b>), cole abaixo com a mesma senha e toque em <b>Salvar</b>.</li></ol>
+<p class="note">Os nomes no Cloudflare aparecem em inglês e podem mudar um pouco. Se travar, tire um print da tela e peça ajuda.</p></details>
   <label>Endereço do Worker</label><input id="furl" type="url" value="${esc(fotoCfg().url||'')}" placeholder="https://...workers.dev"><label>Senha</label><input id="fpw" type="password" value="${esc(fotoCfg().senha||'')}" autocomplete="off"><button class="btn p" id="fsave" style="margin-top:8px">Salvar</button></div>`;
  const saveB=patch=>set('brand',Object.assign(brand(),patch));
  $('#main').onchange=e=>{const el=e.target;if(el.dataset.b){saveB({[el.dataset.b]:el.value});toast('Salvo')}if(el.dataset.col){const cols=[...document.querySelectorAll('[data-col]')].map(x=>x.value);saveB({colors:cols,palette:'Minhas cores'});toast('Cores salvas');render()}};
@@ -880,6 +889,7 @@ marca(){
  document.querySelectorAll('[data-reset]').forEach(t=>t.onclick=()=>{const k=t.dataset.reset;drop(brand()[k]);saveB({[k]:''});toast('Voltou para a logo original');render()});
  $('#idsave').onclick=()=>{set('identity',$('#idt').value.trim());toast('Identidade salva')};
  $('#idreset').onclick=()=>{del('identity');render()};
+ $('#wcopy').onclick=async()=>toast(await copy(WORKER_CODE)?'Código copiado. Agora cole no Cloudflare.':'Não consegui copiar. Use o arquivo worker.js.');
  $('#fsave').onclick=()=>{try{localStorage.setItem('atelie-foto',JSON.stringify({url:$('#furl').value.trim(),senha:$('#fpw').value.trim()}));toast('Salvo. Volte em "hoje" e toque em "Criar com IA".')}catch(e){toast('O navegador não deixou salvar')}};
  $('#sai').onclick=async()=>{const key=$('#key').value.trim(),model=$('#model').value.trim()||'gemini-3.8-flash',out=$('#testr');
   try{localStorage.setItem('atelie-ia',JSON.stringify({key,model,search:$('#srch').checked}))}catch(e){return toast('O navegador não deixou salvar')}
