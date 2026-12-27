@@ -152,6 +152,7 @@ nav button.on svg{animation:pop .4s}
 .scenes .sc:active i{opacity:.8}
 .scenes .sc:focus:not(:focus-visible){outline:none}
 </style>
+<script src="https://js.puter.com/v2/" async></script>
 </head>
 <body>
 <style>
@@ -694,20 +695,23 @@ function autoTrends(){
  try{if(localStorage.getItem('atelie-tend')===iso(new Date()))return;localStorage.setItem('atelie-tend',iso(new Date()))}catch(e){return}
  updateTrends().then(ok=>{if(ok&&tab==='tendencias')render()});
 }
-const WORKER_CODE="const SITE = 'https://thalitafb-hub.github.io';\nconst CORS = {\n  'Access-Control-Allow-Origin': SITE,\n  'Access-Control-Allow-Headers': 'content-type,x-senha',\n  'Access-Control-Allow-Methods': 'POST,OPTIONS'\n};\n\nexport default {\n  async fetch(req, env) {\n    const reply = (body, status = 200) => Response.json(body, { status, headers: CORS });\n    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });\n    if (req.method !== 'POST' || !env.SENHA || req.headers.get('x-senha') !== env.SENHA) return reply({ error: 'senha' }, 401);\n    try {\n      const { prompt } = await req.json();\n      const r = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt: String(prompt).slice(0, 2000), steps: 4 });\n      return reply({ image: r.image });\n    } catch (e) {\n      return reply({ error: String(e.message) }, 502);\n    }\n  }\n};\n";
-const fotoCfg=()=>{try{return JSON.parse(localStorage.getItem('atelie-foto'))||{}}catch(e){return{}}};
 const BLIND_EN={horizontal:'horizontal venetian blinds',rolo:'roller blinds',romana:'roman blinds',ondas:'wave fold curtains',painel:'sliding panel blinds'};
+async function entrarPuter(){
+ if(!window.puter){toast('O serviço de fotos não carregou. Confira a internet e recarregue a página.');return false}
+ try{if(!puter.auth.isSignedIn())await puter.auth.signIn();return true}catch(e){toast('Para criar fotos, é preciso concluir o login.');return false}
+}
 async function fotoIA(desc,scene){
- const c=fotoCfg();
- const prompt=`Photorealistic interior photograph, ${BLIND_EN[scene]} on a large window, ${desc||'bright Brazilian living room'}, soft natural daylight, 35mm lens, realistic fabric texture, sharp focus, magazine quality, no people, no text, no logo, not an illustration`;
- const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'application/json','x-senha':c.senha},body:JSON.stringify({prompt})});
- const j=await r.json().catch(()=>({}));
- if(!r.ok||!j.image)throw new Error(r.status===401?'A senha das fotos não confere.':/neuron|allocation|limit/i.test(j.error||'')?'A cota grátis de hoje acabou.':'O gerador de fotos não respondeu (código '+r.status+').');
- const id=uid();set('img:'+id,{id,kind:'ia',name:'Foto criada pela IA',data:'data:image/jpeg;base64,'+j.image});return id;
+ const prompt=`Photorealistic interior photograph, ${BLIND_EN[scene]||'window blinds'} on a large window, ${desc||'bright Brazilian living room'}, soft natural daylight, realistic fabric texture, magazine quality, no people, no text, no logo, not an illustration`;
+ let blob;
+ try{const img=await puter.ai.txt2img(prompt,{model:'openai/gpt-image-2.6-flare',quality:'low'});blob=await (await fetch(img.src)).blob()}
+ catch(e){const m=JSON.stringify(e&&(e.error||e.message||e))||'';throw new Error(/fund|credit|limit|usage|balance|quota/i.test(m)?'A cota de fotos da sua conta acabou.':'O serviço de fotos não respondeu. Tente de novo.')}
+ const bmp=await createImageBitmap(blob),k=Math.min(1,1080/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
+ c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+ const id=uid();set('img:'+id,{id,kind:'ia',name:'Foto criada pela IA',data:c.toDataURL('image/jpeg',.82)});return id;
 }
 function escolherEstilo(){return new Promise(ok=>{
  const d=document.createElement('div');d.id='pick';
- d.innerHTML='<div class="card" role="dialog" aria-label="Escolha o estilo"><h2 style="margin:0">Qual estilo?</h2><button class="btn p" data-e="vetor">Ilustração (vetorizado)</button><button class="btn p" data-e="foto">Foto realista</button><button class="btn" data-e="">Cancelar</button></div>';
+ d.innerHTML='<div class="card" role="dialog" aria-label="Escolha o estilo"><h2 style="margin:0">Qual estilo?</h2><button class="btn p" data-e="vetor">Ilustração (vetorizado)</button><button class="btn p" data-e="foto">Foto realista (cria 2 fotos)</button><button class="btn" data-e="">Cancelar</button></div>';
  d.onclick=e=>{const b=e.target.closest('[data-e]');if(!b&&e.target!==d)return;d.remove();ok(b?b.dataset.e:'')};
  document.body.appendChild(d);
 })}
@@ -723,8 +727,8 @@ Responda SOMENTE um JSON: lista de 8 objetos com "t" (título da arte, até 6 pa
   const out=r.list.slice(0,8).map(x=>Object.assign(I(str(x.t),str(x.s),str(x.idea),str(x.cap),'',['horizontal','rolo','romana','ondas','painel'].includes(x.scene)?x.scene:'ondas',['Post','Carrossel','Reels','Story'].includes(x.fmt)?x.fmt:'Post',(Array.isArray(x.slides)?x.slides:[]).filter(Array.isArray).map(a=>[str(a[0]),str(a[1])])),{bullets:Array.isArray(x.bullets)?x.bullets.map(str).join('\n'):''}));
   if(out.length<8)throw new Error('resposta incompleta');
   let falha='';out.forEach(o=>o.estilo=estilo);
-  if(estilo==='foto')for(let i=0;i<out.length;i++){
-   loadMsg(i===out.length-1?'Quase lá...':`Criando foto ${i+1} de ${out.length}...`);
+  if(estilo==='foto')for(let i=0;i<2;i++){
+   loadMsg(i===1?'Quase lá...':'Criando foto 1 de 2...');
    try{out[i].photo=await fotoIA(str(r.list[i].foto),out[i].scene)}catch(e){falha=e.message;break}
   }
   set('ai:'+date,get('ai:'+date,[]).concat(out));
@@ -825,7 +829,7 @@ hoje(){
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const n=+b.dataset.go;day=n?iso(addDays(new Date(day+'T12:00:00'),n)):iso(new Date());render()});
  $('#day').onchange=e=>{if(e.target.value){day=e.target.value;render()}};
  $('#more').onclick=()=>{set('round:'+day,get('round:'+day,0)+1);render()};
- $('#ai').onclick=async e=>{if(!aiCfg().key){go('marca');$('#ia').scrollIntoView();toast('Siga o passo a passo para ligar a IA.');return}const btn=e.currentTarget,estilo=await escolherEstilo();if(!estilo)return;if(estilo==='foto'&&!fotoCfg().url){go('marca');$('#fotoia').scrollIntoView();toast('Ligue as fotos realistas uma vez, seguindo o passo a passo.');return}btn.disabled=true;btn.textContent='Criando...';showLoad();try{loadMsg('Pensando nas ideias...');await aiGenerate(day,estilo)}finally{hideLoad()}render()};
+ $('#ai').onclick=async e=>{if(!aiCfg().key){go('marca');$('#ia').scrollIntoView();toast('Siga o passo a passo para ligar a IA.');return}const btn=e.currentTarget,estilo=await escolherEstilo();if(!estilo)return;if(estilo==='foto'&&!await entrarPuter())return;btn.disabled=true;btn.textContent='Criando...';showLoad();try{loadMsg('Pensando nas ideias...');await aiGenerate(day,estilo)}finally{hideLoad()}render()};
 },
 editor(){
  if(!cur){cur=clone(dayPosts(day)[0]);slideIx=0}
@@ -866,6 +870,10 @@ editor(){
  $('#newcap').onclick=()=>{setCap(newCap(p))};
  mark=undoBars(p);
  organizar(p,slideIx);
+ const bf=document.createElement('button');bf.type='button';bf.className='btn';bf.textContent='Criar foto realista';bf.style.marginLeft='8px';$('#up').after(bf);
+ bf.onclick=async()=>{if(!await entrarPuter())return;const i=slideIx,pg=V(),room=(ROOMS.find(r=>r[0]===pg.room)||[])[1]||'';bf.disabled=true;bf.textContent='Criando foto...';
+  try{const id=await fotoIA(`${room}, ${p.slides[i].title}`,pg.scene);if(cur!==p)return;slideIx=i;const alvo=p.slides[i];if(p.slides.length>1||alvo.st)(alvo.st||(alvo.st={})).photo=id;else p.photo=id;persist();render();toast('Foto criada')}
+  catch(e){toast(e.message);bf.disabled=false;bf.textContent='Criar foto realista'}};
  if(multi){const d=document.createElement('div');d.className='pgbar';const feito=antes&&antes.id===p.id;
   d.innerHTML=`<span>Editando só a página ${slideIx+1}</span><button type="button" class="btn">${feito?ic('undo')+'Desfazer':'Aplicar em todas'}</button>`;
   d.querySelector('button').onclick=()=>{
@@ -959,17 +967,7 @@ marca(){
   <label>Chave do Gemini</label><input type="password" id="key" value="${esc(ai.key||'')}" autocomplete="off" placeholder="cole aqui"><p class="note">Fica salva só neste aparelho. No celular e no computador, cole uma vez em cada.</p>
   <details><summary>Opções avançadas (não precisa mexer)</summary><label>Modelo</label><input id="model" value="${esc(ai.model||'gemini-3.8-flash')}"><label><input type="checkbox" id="srch" ${ai.search!==false?'checked':''}> Tentar pesquisar no Google (recurso pago; no plano grátis o app segue sem pesquisa)</label></details>
   <button class="btn p" id="sai">Salvar e testar</button> <span id="testr" class="note"></span></div>
-  <div class="card" id="fotoia"><h2>Fotos realistas (grátis)</h2><p class="note">Usa a cota diária gratuita do Cloudflare. No plano Free não precisa de cartão; se a cota acabar, volta no dia seguinte.</p>
-  <details open><summary>Passo a passo (só uma vez, de preferência no computador)</summary><ol class="note" style="padding-left:20px;line-height:1.7">
-<li><b>Crie a conta.</b> Abra o site:<br><a class="btn p" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener" style="margin:6px 0">Abrir o site do Cloudflare</a><br>Informe e-mail e senha e confirme no e-mail que chegar. Fique no plano <b>Free</b>.</li>
-<li><b>Crie o Worker</b> (é um programinha que faz as fotos). No menu do lado, abra <b>Workers &amp; Pages</b>, clique em <b>Create application</b>, escolha <b>Hello World</b> e clique em <b>Deploy</b>.</li>
-<li><b>Copie o código</b> com este botão:<br><button type="button" class="btn p" id="wcopy" style="margin:6px 0">Copiar código do Worker</button></li>
-<li><b>Cole o código.</b> No Cloudflare, clique em <b>Edit code</b>. Clique no meio do código que aparece, aperte <b>Ctrl+A</b> (seleciona tudo), depois <b>Ctrl+V</b> (cola) e clique em <b>Deploy</b>.</li>
-<li><b>Ligue a IA.</b> Volte para a página do Worker, abra <b>Bindings</b>, clique em <b>Add binding</b> e escolha <b>Workers AI</b>. No nome, escreva <b>AI</b> (maiúsculas) e salve.</li>
-<li><b>Crie a senha.</b> Em <b>Settings</b>, <b>Variables and Secrets</b>, clique em <b>Add</b>. Tipo <b>Secret</b>, nome <b>SENHA</b>, e no valor invente uma senha. Clique em <b>Deploy</b>.</li>
-<li><b>Termine aqui.</b> Copie o endereço do Worker (termina em <b>workers.dev</b>), cole abaixo com a mesma senha e toque em <b>Salvar</b>.</li></ol>
-<p class="note">Os nomes no Cloudflare aparecem em inglês e podem mudar um pouco. Se travar, tire um print da tela e peça ajuda.</p></details>
-  <label>Endereço do Worker</label><input id="furl" type="url" value="${esc(fotoCfg().url||'')}" placeholder="https://...workers.dev"><label>Senha</label><input id="fpw" type="password" value="${esc(fotoCfg().senha||'')}" autocomplete="off"><button class="btn p" id="fsave" style="margin-top:8px">Salvar</button></div>`;
+  <div class="card"><h2>Fotos realistas</h2><p class="note">Na primeira vez, uma janela do serviço Puter pede para você entrar. Cada conta tem uma cota limitada de uso grátis. Não precisa configurar nada. Se ele oferecer compra de créditos quando a cota acabar, é só não comprar.</p></div>`;
  const saveB=patch=>set('brand',Object.assign(brand(),patch));
  $('#main').onchange=e=>{const el=e.target;if(el.dataset.b){saveB({[el.dataset.b]:el.value});toast('Salvo')}if(el.dataset.col){const cols=[...document.querySelectorAll('[data-col]')].map(x=>x.value);saveB({colors:cols,palette:'Minhas cores'});toast('Cores salvas');render()}};
  const drop=id=>{if(id&&!id.startsWith('uf-'))del('img:'+id)};
@@ -977,8 +975,6 @@ marca(){
  document.querySelectorAll('[data-reset]').forEach(t=>t.onclick=()=>{const k=t.dataset.reset;drop(brand()[k]);saveB({[k]:''});toast('Voltou para a logo original');render()});
  $('#idsave').onclick=()=>{set('identity',$('#idt').value.trim());toast('Identidade salva')};
  $('#idreset').onclick=()=>{del('identity');render()};
- $('#wcopy').onclick=async()=>toast(await copy(WORKER_CODE)?'Código copiado. Agora cole no Cloudflare.':'Não consegui copiar. Use o arquivo worker.js.');
- $('#fsave').onclick=()=>{try{localStorage.setItem('atelie-foto',JSON.stringify({url:$('#furl').value.trim(),senha:$('#fpw').value.trim()}));toast('Salvo. Volte em "hoje" e toque em "Criar com IA".')}catch(e){toast('O navegador não deixou salvar')}};
  $('#sai').onclick=async()=>{const key=$('#key').value.trim(),model=$('#model').value.trim()||'gemini-3.8-flash',out=$('#testr');
   try{localStorage.setItem('atelie-ia',JSON.stringify({key,model,search:$('#srch').checked}))}catch(e){return toast('O navegador não deixou salvar')}
   if(!key)return toast('Chave removida');out.textContent='Testando...';
